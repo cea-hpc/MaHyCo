@@ -58,10 +58,10 @@ do
     
     -nvtx=*)
       nvtx=$(echo "${arg}" | cut -d= -f2)
-      if [[ "${vnvtx}" == "on" ]]
+      if [[ "${nvtx}" == "on" ]]
       then
         NVTX="TRUE"
-      elif [[ "${vnvtx}" == "off" ]]
+      elif [[ "${nvtx}" == "off" ]]
       then
         NVTX="FALSE"
       else
