@@ -72,7 +72,7 @@ namespace ax = Arcane::Accelerator;
 #endif
 
 #ifndef PROF_ACC_BEGIN
-#define PROF_ACC_BEGIN(__name__) roctxRangePushA(__name__)
+#define PROF_ACC_BEGIN(__name__) roctxRangePush(__name__)
 #endif
 
 #ifndef PROF_ACC_END

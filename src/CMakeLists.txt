@@ -3,6 +3,11 @@
 add_library(mahyco_config INTERFACE)
 if (WANT_PROF_ACC)
     target_compile_definitions(mahyco_config INTERFACE PROF_ACC)
+    # Lien avec la bibliothèque ROCtx (profiling ROCm) si disponible
+    find_library(ROCTX_LIB NAMES roctx64 HINTS "$ENV{ROCM_ROOT}/lib" "/opt/rocm-7.0.1/lib" "/opt/rocm/lib")
+    if (ROCTX_LIB)
+        target_link_libraries(mahyco_config INTERFACE ${ROCTX_LIB})
+    endif()
 endif ()
 # Pour avoir des #warning explicites
 target_compile_definitions(mahyco_config INTERFACE P4GPU_HAS_WARNING_INFO)

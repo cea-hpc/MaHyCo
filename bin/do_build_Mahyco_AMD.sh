@@ -7,6 +7,7 @@ btype="release"
 MHC_BUILD_TYPE="Release"
 NVTX="TRUE"
 CUDA_MODE="FALSE"
+EXTRA_CMAKE_OPTS=""
 
 host=`hostname -d`
 kernel=`uname -s`
@@ -120,12 +121,13 @@ if [ "$host" == "c-inti.mg1.ccc.ocre.cea.fr" ]; then
   MPI_LAUNCHER="/usr/bin/ccc_mprun"
   BASETMPDIR_NONREG=${CCCSCRATCHDIR}
   # source ${MAHYCO_SRC_ROOT}/env_gcc12.3_cuda12.4_mpi4.1.7.sh
-  if [ ${ARCANE_ACCELERATOR_MODE} == "ROCMHIP" ]; then
+  if [ "${MHC_MODE_SUFFIX}" == "ROCMHIP" ]; then
     export ROCM_ROOT=/opt/rocm-7.0.1
     #export ROCM_ROOT=/opt/rocm
     export CC=${ROCM_ROOT}/llvm/bin/clang
     export CXX=${ROCM_ROOT}/llvm/bin/clang++
     export CMAKE_HIP_COMPILER=${ROCM_ROOT}/bin/hipcc
+    EXTRA_CMAKE_OPTS="-DCMAKE_C_COMPILER=${CC} -DCMAKE_CXX_COMPILER=${CXX}"
   fi
 #########################
 # Laptop configuration 
@@ -160,7 +162,7 @@ if [ ${VERBOSE} == true ]; then
   echo "       -DBASETMPDIR_NONREG=${BASETMPDIR_NONREG} "
   echo "       -DCMAKE_CUDA_ARCHITECTURES=${CUDA_ARCHI} "
   echo "       -DCMAKE_HIP_ARCHITECTURES=${HIP_ARCHI} "
-  echo "       ${MAHYCO_SRC_ROOT} "$*" "
+  echo "       ${MAHYCO_SRC_ROOT} $*"
 fi
 
 cmake  -DWANT_CUDA=FALSE \
@@ -172,7 +174,8 @@ cmake  -DWANT_CUDA=FALSE \
        -DCMAKE_CUDA_ARCHITECTURES=${CUDA_ARCHI} \
        -DCMAKE_HIP_ARCHITECTURES=${HIP_ARCHI} \
        -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
-       ${MAHYCO_SRC_ROOT} "$*"
+       ${EXTRA_CMAKE_OPTS} \
+       ${MAHYCO_SRC_ROOT} $*
 
 # Build
 if [ "$host" == "c-inti.mg1.ccc.ocre.cea.fr" ]; then
@@ -188,7 +191,12 @@ cp ${MAHYCO_SRC_ROOT}/NONREGRESSION/CAS_BiSodCaseX/Donnees.arc .
 
 if [ "$host" == "c-inti.mg1.ccc.ocre.cea.fr" ]; then
   # source ${MAHYCO_SRC_ROOT}/env_gcc12.3_cuda12.4_mpi4.1.7.sh
-  ccc_mprun -n 1 -p gh200-bxi ./Mahyco Donnees.arc
+  if command -v ccc_mprun >/dev/null 2>&1; then
+    ccc_mprun -n 1 -p gh200-bxi ./Mahyco Donnees.arc
+  else
+    echo "ccc_mprun non disponible, utilisation de mpiexec"
+    mpiexec -n 1 ./Mahyco Donnees.arc
+  fi
 else
   mpiexec -n 1 ./Mahyco Donnees.arc
 fi
