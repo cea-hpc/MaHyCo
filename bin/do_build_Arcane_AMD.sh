@@ -126,18 +126,16 @@ fi
 if [ "$host" == "c-inti.mg1.ccc.ocre.cea.fr" ]; then
   CCCARCH=`uname -m`
   if [ "${CCCARCH}" == "aarch64" ]; then
-    CUDA_ARCHI=90
-    CCCOS="Rhel_9__aarch64"
+    echo "Probleme : archi en aarch64, les partitions AMD sont en x86_64"
+    exit 1
   elif [ "${CCCARCH}" == "x86_64" ]; then
     CCCOS="Rhel_8__x86_64"
-    CUDA_ARCHI=80
-    HIP_ARCHI=gfx90a
+    HIP_ARCHI="gfx90a;gfx942"
   else
     echo "Architecture non reconnue "
     exit
   fi
   export CCCOS
-  CCCARCH=`uname -m`
   PRODUCTS_ROOT_BASE=/ccc/home/cont001/arcaneuser/arcaneuser/products
   PRODUCTS_ROOT=${PRODUCTS_ROOT_BASE}/${CCCOS}
   export PRODUCTS_ROOT_BASE
@@ -147,14 +145,8 @@ if [ "$host" == "c-inti.mg1.ccc.ocre.cea.fr" ]; then
   NINJA_PATH=${PRODUCTS_ROOT_BASE}/rhel8-${CCCARCH}/ninja/1.10.2/bin
   PATH=${DOTNET_PATH}:${NINJA_PATH}:${PATH}
   export PATH
-  echo PATH=$PATH
   
   _HWLOC_PATH="/ccc/products/hwloc-2.2.0/system/default"
-  if [ "${CCCOS}" == "Rhel_9__aarch64" ]; then
-    echo "Configuration for GH200"
-    # GH200
-    _HWLOC_PATH="/ccc/products/hwloc-2.9.2/system__cuda--12.4/default"
-  fi
   
   _TBB_PATH="/ccc/home/cont001/arcaneuser/arcaneuser/products/rhel8-${CCCARCH}/tbb/2021.5"
   _GOOGLETEST_PATH="/ccc/home/cont001/arcaneuser/arcaneuser/products/rhel7-${CCCARCH}/googletest/1.10.0"
@@ -164,10 +156,14 @@ if [ "$host" == "c-inti.mg1.ccc.ocre.cea.fr" ]; then
   COMMON_CMAKE_PREFIX_PATH="${_HWLOC_PATH};${_TBB_PATH};${_GOOGLETEST_PATH};${_OTF2_PATH};${_PARMETIS_PATH}"
   export COMMON_CMAKE_PREFIX_PATH
   echo "COMMON_CMAKE_PREFIX_PATH=${COMMON_CMAKE_PREFIX_PATH}"
-  ARCANE_INSTALL_PREFIX=${ARCANE_INSTALL_ROOT}/arcane${ARCANE_VERSION}${SUFFIX_PART}_gcc123${ACC_MODE_SUFFIX_PART}_mpi417/${CCCOS}/${ARC_BUILD_TYPE}
+  CCCOS_ARCANE=`grep '^NAME=' /etc/os-release | cut -d'=' -f2 | tr -d '"'`
+  ARCANE_INSTALL_PREFIX=${ARCANE_INSTALL_ROOT}/arcane${ARCANE_VERSION}${SUFFIX_PART}_gcc123${ACC_MODE_SUFFIX_PART}_mpi417/${CCCOS_ARCANE}/${ARC_BUILD_TYPE}
   #module purge
   #module load cmake/3.26.4 c++/gcc/12 cuda/12.4 hdf5/1.14.3 mpi/openmpi/4.1.7
   MPI_LAUNCHER="/usr/bin/ccc_mprun"
+  
+  export PKG_CONFIG_PATH=/ccc/home/cont001/ocre/meltzb/home_work/AMD/glib_host/lib/pkgconfig:/ccc/home/cont001/ocre/meltzb/home_work/AMD/libxml2_host/lib/pkgconfig
+  export LD_LIBRARY_PATH=/ccc/home/cont001/ocre/meltzb/home_work/AMD/glib_host/lib:/ccc/home/cont001/ocre/meltzb/home_work/AMD/libxml2_host/lib:$LD_LIBRARY_PATH
 
 else  
 
@@ -186,30 +182,20 @@ if [ ${VERBOSE} == true ]; then
   echo "Arcane will be installed at : " ${ARCANE_INSTALL_PREFIX}
 fi
 
-if [ -d ${ARCANE_INSTALL_PREFIX} ]; then
-  cd ${ARCANE_INSTALL_PREFIX}
-  rm -rf   build
-  mkdir -p build
-  cd       build
-else
-  echo "Folder ${ARCANE_INSTALL_PREFIX} does not exists, creating it."
+if [ ! -d ${ARCANE_INSTALL_PREFIX} ]; then
+  echo "Folder ${ARCANE_INSTALL_PREFIX} does not exist, creating it."
   mkdir -p ${ARCANE_INSTALL_PREFIX}
-  cd ${ARCANE_INSTALL_PREFIX}
-  rm -rf   build
-  mkdir -p build
-  cd       build
 fi
-
-
-export CXX=`which c++`
-export CC=`which gcc`
+cd ${ARCANE_INSTALL_PREFIX}
+rm -rf   build
+mkdir -p build
+cd       build
 
 if [ ${ARCANE_ACCELERATOR_MODE} == "ROCMHIP" ]; then
-export ROCM_ROOT=/opt/rocm-7.0.1
-#export ROCM_ROOT=/opt/rocm
-export CC=${ROCM_ROOT}/llvm/bin/clang
-export CXX=${ROCM_ROOT}/llvm/bin/clang++
-export CMAKE_HIP_COMPILER=${ROCM_ROOT}/bin/hipcc
+  export ROCM_ROOT=/opt/rocm
+  export CC=${ROCM_ROOT}/llvm/bin/clang
+  export CXX=${ROCM_ROOT}/llvm/bin/clang++
+  export CMAKE_HIP_COMPILER=${ROCM_ROOT}/bin/hipcc
 fi
 
 
@@ -219,64 +205,72 @@ fi
 
 # On désactive le wrapper C# par défaut car il n'est pas utilisé sur inti.
 
-if [ ${VERBOSE} == true ]; then
-  if [ -n "${ARCANE_ACCELERATOR_MODE}"  ]; then
-    echo "Cmake configuration line : "
-    echo "
-         cmake -DCMAKE_INSTALL_PREFIX=${ARCANE_INSTALL_PREFIX} 
-      -DCMAKE_PREFIX_PATH=${COMMON_CMAKE_PREFIX_PATH};${HYPRE_PREFIX};${ROCM_ROOT} 
-      -DARCANE_ACCELERATOR_MODE=${ACC_MODE_SUFFIX} 
-      -DARCANEFRAMEWORK_BUILD_COMPONENTS=Arcane 
-      -DCMAKE_DISABLE_FIND_PACKAGE_SWIG=TRUE 
-      -DARCANE_BUILD_TYPE=${ARC_BUILD_TYPE} 
-      -DCMAKE_CUDA_ARCHITECTURES=${CUDA_ARCHI} 
-      -DCMAKE_HIP_ARCHITECTURES=${HIP_ARCHI} 
-      -DARCANE_CUSTOM_MPI_DRIVER=${MPI_LAUNCHER} 
-         ${ARCANE_SRC_ROOT} "$*"
-         "
-  else
-    echo "Cmake configuration line : "
-    echo "
-         cmake -DCMAKE_INSTALL_PREFIX=${ARCANE_INSTALL_PREFIX} 
-  	     -DCMAKE_PREFIX_PATH=${COMMON_CMAKE_PREFIX_PATH};${HYPRE_PREFIX} 
-  	     -DARCANEFRAMEWORK_BUILD_COMPONENTS=Arcane 
-  	     -DCMAKE_DISABLE_FIND_PACKAGE_SWIG=TRUE 
-  	     -DARCANE_BUILD_TYPE=${ARC_BUILD_TYPE} 
-  	     -DARCANE_CUSTOM_MPI_DRIVER=${MPI_LAUNCHER} 
-         ${ARCANE_SRC_ROOT} "$*"
-         "
-  fi
-fi
-
 
 if [ -n "${ARCANE_ACCELERATOR_MODE}"  ]; then
+  if [ ${VERBOSE} == true ]; then
+      echo "Cmake configuration line : "
+      echo "
+            cmake -S "${ARCANE_SRC_ROOT}" -B . 
+                  -DCMAKE_INSTALL_PREFIX="${ARCANE_INSTALL_PREFIX}" 
+                  -DCMAKE_PREFIX_PATH="${COMMON_CMAKE_PREFIX_PATH};${HYPRE_PREFIX};${ROCM_ROOT}" 
+                  -DARCANE_ACCELERATOR_MODE="${ACC_MODE_SUFFIX}" 
+                  -DARCANEFRAMEWORK_BUILD_COMPONENTS=Arcane 
+                  -DCMAKE_DISABLE_FIND_PACKAGE_SWIG=TRUE 
+                  -DCMAKE_DISABLE_FIND_PACKAGE_Parmetis=TRUE 
+                  -DARCANE_BUILD_TYPE="${ARC_BUILD_TYPE}" 
+                  -DCMAKE_HIP_ARCHITECTURES=${HIP_ARCHI} 
+                  -DARCANE_CUSTOM_MPI_DRIVER="${MPI_LAUNCHER}" 
+                  -DARCCORE_ENABLE_TBB=FALSE 
+                  -DARCCORE_ENABLE_MPI=OFF 
+                  "
+  fi
 
-$( cmake -DCMAKE_INSTALL_PREFIX="${ARCANE_INSTALL_PREFIX}" \
-      -DCMAKE_PREFIX_PATH="${COMMON_CMAKE_PREFIX_PATH};${HYPRE_PREFIX};${ROCM_ROOT}" \
-      -DARCANE_ACCELERATOR_MODE="${ACC_MODE_SUFFIX}" \
-      -DARCANEFRAMEWORK_BUILD_COMPONENTS=Arcane \
-      -DCMAKE_DISABLE_FIND_PACKAGE_SWIG=TRUE \
-      -DARCANE_BUILD_TYPE="${ARC_BUILD_TYPE}" \
-      -DCMAKE_CUDA_ARCHITECTURES="${CUDA_ARCHI}" \
-      -DCMAKE_HIP_ARCHITECTURES=${HIP_ARCHI} \
-      -DARCANE_CUSTOM_MPI_DRIVER="${MPI_LAUNCHER}" \
-"${ARCANE_SRC_ROOT}" "$*")
+  cmake -S "${ARCANE_SRC_ROOT}" -B . \
+        -DCMAKE_INSTALL_PREFIX="${ARCANE_INSTALL_PREFIX}" \
+        -DCMAKE_PREFIX_PATH="${COMMON_CMAKE_PREFIX_PATH};${HYPRE_PREFIX};${ROCM_ROOT}" \
+        -DARCANE_ACCELERATOR_MODE="${ACC_MODE_SUFFIX}" \
+        -DARCANEFRAMEWORK_BUILD_COMPONENTS=Arcane \
+        -DCMAKE_DISABLE_FIND_PACKAGE_SWIG=TRUE \
+        -DCMAKE_DISABLE_FIND_PACKAGE_Parmetis=TRUE \
+        -DARCANE_BUILD_TYPE="${ARC_BUILD_TYPE}" \
+        -DCMAKE_HIP_ARCHITECTURES=${HIP_ARCHI} \
+        -DARCANE_CUSTOM_MPI_DRIVER="${MPI_LAUNCHER}" \
+        -DARCCORE_ENABLE_TBB=FALSE \
+        -DARCCORE_ENABLE_MPI=OFF \
+        $*
        
 else
  
-$( cmake -DCMAKE_INSTALL_PREFIX="${ARCANE_INSTALL_PREFIX}" \
-      -DCMAKE_PREFIX_PATH="${COMMON_CMAKE_PREFIX_PATH};${HYPRE_PREFIX}" \
-      -DARCANEFRAMEWORK_BUILD_COMPONENTS=Arcane \
-      -DCMAKE_DISABLE_FIND_PACKAGE_SWIG=TRUE \
-      -DARCANE_BUILD_TYPE="${ARC_BUILD_TYPE}" \
-      -DARCANE_CUSTOM_MPI_DRIVER="${MPI_LAUNCHER}" \
-"${ARCANE_SRC_ROOT}" "$*" )
+  if [ ${VERBOSE} == true ]; then
+      echo "Cmake configuration line : "
+      echo "
+            cmake -S "${ARCANE_SRC_ROOT}" -B . \
+                  -DCMAKE_INSTALL_PREFIX="${ARCANE_INSTALL_PREFIX}" \
+                  -DCMAKE_PREFIX_PATH="${COMMON_CMAKE_PREFIX_PATH};${HYPRE_PREFIX}" \
+                  -DARCANEFRAMEWORK_BUILD_COMPONENTS=Arcane \
+                  -DCMAKE_DISABLE_FIND_PACKAGE_SWIG=TRUE \
+                  -DARCANE_BUILD_TYPE="${ARC_BUILD_TYPE}" \
+                  -DARCANE_CUSTOM_MPI_DRIVER="${MPI_LAUNCHER}" \
+                  -DARCCORE_ENABLE_TBB=FALSE \
+                  -DARCCORE_ENABLE_MPI=OFF \
+                  $* "
+  fi
+  cmake -S "${ARCANE_SRC_ROOT}" -B . \
+        -DCMAKE_INSTALL_PREFIX="${ARCANE_INSTALL_PREFIX}" \
+        -DCMAKE_PREFIX_PATH="${COMMON_CMAKE_PREFIX_PATH};${HYPRE_PREFIX}" \
+        -DARCANEFRAMEWORK_BUILD_COMPONENTS=Arcane \
+        -DCMAKE_DISABLE_FIND_PACKAGE_SWIG=TRUE \
+        -DARCANE_BUILD_TYPE="${ARC_BUILD_TYPE}" \
+        -DARCANE_CUSTOM_MPI_DRIVER="${MPI_LAUNCHER}" \
+        -DARCCORE_ENABLE_TBB=FALSE \
+        -DARCCORE_ENABLE_MPI=OFF \
+        $*
        
 fi
 
 # Build
 if [ "$host" == "c-inti.mg1.ccc.ocre.cea.fr" ]; then
-  cmake --build . -- -j 288
+  cmake --build . -- -j 128
 else
   cmake --build . -- -j 8
 fi
