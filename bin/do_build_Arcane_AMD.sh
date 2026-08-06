@@ -152,8 +152,10 @@ if [ "$host" == "c-inti.mg1.ccc.ocre.cea.fr" ]; then
   _GOOGLETEST_PATH="/ccc/home/cont001/arcaneuser/arcaneuser/products/rhel7-${CCCARCH}/googletest/1.10.0"
   _OTF2_PATH="/ccc/products/otf2-2.2/gcc--8.3.0__openmpi--4.0.1/default"
   _PARMETIS_PATH="/ccc/home/cont001/arcaneuser/arcaneuser/products/${CCCOS}/parmetis/4.0.3-ompi405"
+  _GLIB_PATH="/ccc/home/cont001/ocre/meltzb/home_work/AMD/glib-2.0"
+  _LIBXML2_PATH="/ccc/home/cont001/ocre/meltzb/home_work/AMD/libxml2"
   
-  COMMON_CMAKE_PREFIX_PATH="${_HWLOC_PATH};${_TBB_PATH};${_GOOGLETEST_PATH};${_OTF2_PATH};${_PARMETIS_PATH}"
+  COMMON_CMAKE_PREFIX_PATH="${_HWLOC_PATH};${_TBB_PATH};${_GOOGLETEST_PATH};${_OTF2_PATH};${_PARMETIS_PATH};${_GLIB_PATH};${_LIBXML2_PATH}"
   export COMMON_CMAKE_PREFIX_PATH
   echo "COMMON_CMAKE_PREFIX_PATH=${COMMON_CMAKE_PREFIX_PATH}"
   CCCOS_ARCANE=`grep '^NAME=' /etc/os-release | cut -d'=' -f2 | tr -d '"'`
@@ -161,9 +163,6 @@ if [ "$host" == "c-inti.mg1.ccc.ocre.cea.fr" ]; then
   #module purge
   #module load cmake/3.26.4 c++/gcc/12 cuda/12.4 hdf5/1.14.3 mpi/openmpi/4.1.7
   MPI_LAUNCHER="/usr/bin/ccc_mprun"
-  
-  export PKG_CONFIG_PATH=/ccc/home/cont001/ocre/meltzb/home_work/AMD/glib_host/lib/pkgconfig:/ccc/home/cont001/ocre/meltzb/home_work/AMD/libxml2_host/lib/pkgconfig
-  export LD_LIBRARY_PATH=/ccc/home/cont001/ocre/meltzb/home_work/AMD/glib_host/lib:/ccc/home/cont001/ocre/meltzb/home_work/AMD/libxml2_host/lib:$LD_LIBRARY_PATH
 
 else  
 
