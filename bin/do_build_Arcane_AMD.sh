@@ -22,6 +22,8 @@ usage() {
     echo "  -h                    Show this help message"
     echo "  -arc_tests            Launch Arcane ctest after building (could be very long), deactivated by default"
     echo "  -acc                  Specify which kind of accelerator you want to use"
+    echo "  -arch                 HIP architecture(s) for the build (e.g. gfx90a, gfx942)"
+    echo "                        Default on Inti : gfx90a;gfx942. The arch is appended to the install dir name"
     echo "  -suff                 Suffix to be added after the Arcane version number in the <PATH_TO_ARC_INSTALL> variable"
     echo "                        For instance, a hash commit."
     echo ""
@@ -102,6 +104,17 @@ do
       exit 1
     ;;
 
+    -arch=*)
+      HIP_ARCHI="${arg#-arch=}"
+      ARCH_SUFFIX_PART="_${HIP_ARCHI}"
+      shift 1
+    ;;
+
+    -arch=)
+      echo "-arch= : nécessiste une chaine de caractère. Valeurs autorisées : {gfx90a, gfx942, ...}"
+      exit 1
+    ;;
+
     *)
       echo "${arg} : argument inconnu"
       usage
@@ -130,7 +143,7 @@ if [ "$host" == "c-inti.mg1.ccc.ocre.cea.fr" ]; then
     exit 1
   elif [ "${CCCARCH}" == "x86_64" ]; then
     CCCOS="Rhel_8__x86_64"
-    HIP_ARCHI="gfx90a;gfx942"
+    HIP_ARCHI="${HIP_ARCHI:-gfx90a;gfx942}"
   else
     echo "Architecture non reconnue "
     exit
@@ -149,17 +162,21 @@ if [ "$host" == "c-inti.mg1.ccc.ocre.cea.fr" ]; then
   _HWLOC_PATH="/ccc/products/hwloc-2.2.0/system/default"
   
   _TBB_PATH="/ccc/home/cont001/arcaneuser/arcaneuser/products/rhel8-${CCCARCH}/tbb/2021.5"
-  _GOOGLETEST_PATH="/ccc/home/cont001/arcaneuser/arcaneuser/products/rhel7-${CCCARCH}/googletest/1.10.0"
   _OTF2_PATH="/ccc/products/otf2-2.2/gcc--8.3.0__openmpi--4.0.1/default"
   _PARMETIS_PATH="/ccc/home/cont001/arcaneuser/arcaneuser/products/${CCCOS}/parmetis/4.0.3-ompi405"
-  _GLIB_PATH="/ccc/home/cont001/ocre/meltzb/home_work/AMD/glib-2.0"
-  _LIBXML2_PATH="/ccc/home/cont001/ocre/meltzb/home_work/AMD/libxml2"
-  
-  COMMON_CMAKE_PREFIX_PATH="${_HWLOC_PATH};${_TBB_PATH};${_GOOGLETEST_PATH};${_OTF2_PATH};${_PARMETIS_PATH};${_GLIB_PATH};${_LIBXML2_PATH}"
+  # NB : pas de googletest dans le prefix path — le produit rhel7 (archive
+  # statique non-PIC) casse le linkage avec ld.lld (ROCm 7.14). Sans
+  # GTEST_FOUND, les repertoires de tests ne sont pas ajoutes.
+  COMMON_CMAKE_PREFIX_PATH="${_HWLOC_PATH};${_TBB_PATH};${_OTF2_PATH};${_PARMETIS_PATH}"
   export COMMON_CMAKE_PREFIX_PATH
   echo "COMMON_CMAKE_PREFIX_PATH=${COMMON_CMAKE_PREFIX_PATH}"
-  CCCOS_ARCANE=`grep '^NAME=' /etc/os-release | cut -d'=' -f2 | tr -d '"'`
-  ARCANE_INSTALL_PREFIX=${ARCANE_INSTALL_ROOT}/arcane${ARCANE_VERSION}${SUFFIX_PART}_gcc123${ACC_MODE_SUFFIX_PART}_mpi417/${CCCOS_ARCANE}/${ARC_BUILD_TYPE}
+  _os_id=`grep '^ID=' /etc/os-release | cut -d'=' -f2 | tr -d '"'`
+  if [ "${_os_id}" == "ubuntu" ]; then
+    CCCOS_ARCANE="Ubuntu"
+  else
+    CCCOS_ARCANE="Rhel_`grep '^VERSION_ID=' /etc/os-release | cut -d'=' -f2 | tr -d '"' | cut -d'.' -f1`__${CCCARCH}"
+  fi
+  ARCANE_INSTALL_PREFIX=${ARCANE_INSTALL_ROOT}/arcane${ARCANE_VERSION}${SUFFIX_PART}_gcc123${ACC_MODE_SUFFIX_PART}_mpi417${ARCH_SUFFIX_PART}/${CCCOS_ARCANE}/${ARC_BUILD_TYPE}
   #module purge
   #module load cmake/3.26.4 c++/gcc/12 cuda/12.4 hdf5/1.14.3 mpi/openmpi/4.1.7
   MPI_LAUNCHER="/usr/bin/ccc_mprun"
@@ -191,7 +208,10 @@ mkdir -p build
 cd       build
 
 if [ ${ARCANE_ACCELERATOR_MODE} == "ROCMHIP" ]; then
-  export ROCM_ROOT=/opt/rocm
+  # ROCM_ROOT : depuis l'environnement (module rocm), sinon container
+  if [ -z "${ROCM_ROOT}" ]; then
+    export ROCM_ROOT=/opt/rocm
+  fi
   export CC=${ROCM_ROOT}/llvm/bin/clang
   export CXX=${ROCM_ROOT}/llvm/bin/clang++
   export CMAKE_HIP_COMPILER=${ROCM_ROOT}/bin/hipcc
@@ -236,8 +256,10 @@ if [ -n "${ARCANE_ACCELERATOR_MODE}"  ]; then
         -DARCANE_CUSTOM_MPI_DRIVER="${MPI_LAUNCHER}" \
         -DARCCORE_ENABLE_TBB=FALSE \
         -DARCCORE_ENABLE_MPI=OFF \
+        -DARCCORE_ENABLE_TESTS=FALSE \
+        -DARCANE_ENABLE_TESTS=FALSE \
         $*
-       
+
 else
  
   if [ ${VERBOSE} == true ]; then
@@ -263,19 +285,31 @@ else
         -DARCANE_CUSTOM_MPI_DRIVER="${MPI_LAUNCHER}" \
         -DARCCORE_ENABLE_TBB=FALSE \
         -DARCCORE_ENABLE_MPI=OFF \
+        -DARCCORE_ENABLE_TESTS=FALSE \
+        -DARCANE_ENABLE_TESTS=FALSE \
         $*
-       
+
 fi
 
 # Build
 if [ "$host" == "c-inti.mg1.ccc.ocre.cea.fr" ]; then
-  cmake --build . -- -j 128
+  cmake --build . -- -j $(nproc)
 else
   cmake --build . -- -j 8
 fi
 
 # Install
 cmake --build . --target install
+
+# Verifie que la lib runtime HIP a bien ete installee
+if [ "${ARCANE_ACCELERATOR_MODE}" == "ROCMHIP" ]; then
+  if [ ! -f "${ARCANE_INSTALL_PREFIX}/lib/libarccore_accelerator_hip_runtime.so" ]; then
+    echo "ERREUR : libarccore_accelerator_hip_runtime.so absente de ${ARCANE_INSTALL_PREFIX}/lib — le build ou l'install Arcane a echoue."
+    exit 1
+  fi
+  echo "OK : libarccore_accelerator_hip_runtime.so installee dans ${ARCANE_INSTALL_PREFIX}/lib"
+fi
+
 # Tests
 if [ ${LAUNCH_ARC_CTEST} == true ]; then
   cmake --build . --target test
