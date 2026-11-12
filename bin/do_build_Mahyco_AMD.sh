@@ -211,8 +211,10 @@ cp ${MAHYCO_SRC_ROOT}/NONREGRESSION/CAS_BiSodCaseX/Donnees.arc .
 if [ "$host" == "c-inti.mg1.ccc.ocre.cea.fr" ]; then
   # source ${MAHYCO_SRC_ROOT}/env_gcc12.3_cuda12.4_mpi4.1.7.sh
   if [ "${MHC_MODE_SUFFIX}" == "ROCMHIP" ]; then
-    # Deja sur le noeud GPU (build lance via ccc_mprun) : lancement direct
-    ./Mahyco -A,AcceleratorRuntime=hip -A,MaxIteration=2 Donnees.arc
+    # Deja sur le noeud GPU (build lance via ccc_mprun) : lancement via
+    # mpirun (le lancement direct echoue : MPI_Init singleton KO avec
+    # OpenMPI 4.1.8.4 sur les noeuds CCC)
+    mpirun -np 1 ./Mahyco -A,AcceleratorRuntime=hip -A,MaxIteration=2 Donnees.arc
   elif command -v ccc_mprun >/dev/null 2>&1; then
     ccc_mprun -n 1 -p gh200-bxi ./Mahyco Donnees.arc
   else
