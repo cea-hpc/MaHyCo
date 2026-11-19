@@ -6,6 +6,7 @@ VERBOSE=false
 btype="release"
 ARC_BUILD_TYPE="Release"
 LAUNCH_ARC_CTEST=false
+MPI_ENABLE=ON
 
 host=`hostname -d`
 kernel=`uname -s`
@@ -24,6 +25,8 @@ usage() {
     echo "  -acc                  Specify which kind of accelerator you want to use"
     echo "  -arch                 HIP architecture(s) for the build (e.g. gfx90a, gfx942)"
     echo "                        Default on Inti : gfx90a;gfx942. The arch is appended to the install dir name"
+    echo "  -mpi=                 MPI support : on (default) or off. With on, the detected MPI version"
+    echo "                        appears in the install dir name (mpi<version>) ; with off, no MPI and no mpi suffix"
     echo "  -suff                 Suffix to be added after the Arcane version number in the <PATH_TO_ARC_INSTALL> variable"
     echo "                        For instance, a hash commit."
     echo ""
@@ -115,6 +118,24 @@ do
       exit 1
     ;;
 
+    -mpi=*)
+      _mpi_opt=$(echo "${arg}" | cut -d= -f2)
+      if [[ "${_mpi_opt}" == "on" ]]; then
+        MPI_ENABLE=ON
+      elif [[ "${_mpi_opt}" == "off" ]]; then
+        MPI_ENABLE=OFF
+      else
+        echo "-mpi= : ${_mpi_opt} valeur inconnue. Valeurs autorisées : {on, off}"
+        exit 1
+      fi
+      shift 1
+    ;;
+
+    -mpi=)
+      echo "-mpi= : nécessite une valeur. Valeurs autorisées : {on, off}"
+      exit 1
+    ;;
+
     *)
       echo "${arg} : argument inconnu"
       usage
@@ -130,6 +151,31 @@ then
 fi
 if [ ${VERBOSE} == true ]; then
   echo "Arcane version is : " ${ARCANE_VERSION}
+fi
+
+# Version MPI utilisee pour le build : d'apres le module charge
+# (LOADEDMODULES), sinon d'apres mpirun/mpiexec. Elle apparait dans le nom
+# du prefix d'installation (remplace le "mpi417" qui etait en dur).
+# Avec -mpi=off : build sans MPI, donc pas de suffixe _mpiXXX.
+if [ "${MPI_ENABLE}" == "OFF" ]; then
+  MPI_PART_SUFFIX=""
+  echo "MPI desactive (-mpi=off) : pas de suffixe mpi dans le prefix d'install"
+else
+  MPI_VERSION=$(echo "${LOADEDMODULES}" | tr ':' '\n' | grep -E '^mpi/' | sed -e 's|^.*/||')
+  if [ -z "${MPI_VERSION}" ]; then
+    MPI_VERSION=$(mpirun --version 2>/dev/null | grep -m1 -oE '[0-9]+(\.[0-9]+)+')
+  fi
+  if [ -z "${MPI_VERSION}" ]; then
+    MPI_VERSION=$(mpiexec --version 2>/dev/null | grep -m1 -oE '[0-9]+(\.[0-9]+)+')
+  fi
+  if [ -z "${MPI_VERSION}" ]; then
+    echo "ERREUR : version MPI non detectee (ni module mpi charge, ni mpirun/mpiexec dans le PATH)."
+    echo "         Chargez le module MPI (ex: module load mpi/openmpi/4.1.8.4) avant de lancer le build."
+    exit 1
+  fi
+  MPI_PART="mpi${MPI_VERSION//./}"
+  MPI_PART_SUFFIX="_${MPI_PART}"
+  echo "MPI utilise : ${MPI_VERSION} (suffixe du prefix d'install : ${MPI_PART})"
 fi
 
 
@@ -176,7 +222,7 @@ if [ "$host" == "c-inti.mg1.ccc.ocre.cea.fr" ]; then
   else
     CCCOS_ARCANE="Rhel_`grep '^VERSION_ID=' /etc/os-release | cut -d'=' -f2 | tr -d '"' | cut -d'.' -f1`__${CCCARCH}"
   fi
-  ARCANE_INSTALL_PREFIX=${ARCANE_INSTALL_ROOT}/arcane${ARCANE_VERSION}${SUFFIX_PART}_gcc123${ACC_MODE_SUFFIX_PART}_mpi417${ARCH_SUFFIX_PART}/${CCCOS_ARCANE}/${ARC_BUILD_TYPE}
+  ARCANE_INSTALL_PREFIX=${ARCANE_INSTALL_ROOT}/arcane${ARCANE_VERSION}${SUFFIX_PART}_gcc123${ACC_MODE_SUFFIX_PART}${MPI_PART_SUFFIX}${ARCH_SUFFIX_PART}/${CCCOS_ARCANE}/${ARC_BUILD_TYPE}
   #module purge
   #module load cmake/3.26.4 c++/gcc/12 cuda/12.4 hdf5/1.14.3 mpi/openmpi/4.1.7
   MPI_LAUNCHER="/usr/bin/ccc_mprun"
@@ -255,7 +301,7 @@ if [ -n "${ARCANE_ACCELERATOR_MODE}"  ]; then
         -DCMAKE_HIP_ARCHITECTURES=${HIP_ARCHI} \
         -DARCANE_CUSTOM_MPI_DRIVER="${MPI_LAUNCHER}" \
         -DARCCORE_ENABLE_TBB=TRUE \
-        -DARCCORE_ENABLE_MPI=ON \
+        -DARCCORE_ENABLE_MPI=${MPI_ENABLE} \
         -DARCCORE_ENABLE_TESTS=FALSE \
         -DARCANE_ENABLE_TESTS=FALSE \
         $*
@@ -284,7 +330,7 @@ else
         -DARCANE_BUILD_TYPE="${ARC_BUILD_TYPE}" \
         -DARCANE_CUSTOM_MPI_DRIVER="${MPI_LAUNCHER}" \
         -DARCCORE_ENABLE_TBB=TRUE \
-        -DARCCORE_ENABLE_MPI=ON \
+        -DARCCORE_ENABLE_MPI=${MPI_ENABLE} \
         -DARCCORE_ENABLE_TESTS=FALSE \
         -DARCANE_ENABLE_TESTS=FALSE \
         $*

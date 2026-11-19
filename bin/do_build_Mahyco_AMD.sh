@@ -8,6 +8,7 @@ MHC_BUILD_TYPE="Release"
 NVTX="TRUE"
 CUDA_MODE="FALSE"
 EXTRA_CMAKE_OPTS=""
+MPI_ENABLE=ON
 
 host=`hostname -d`
 
@@ -21,6 +22,7 @@ usage() {
     echo "  -acc=                 Want an installation of Arcane that support GPU accelerators"
     echo "  -arch=                HIP architecture(s) for the build (e.g. gfx90a, gfx942)"
     echo "                        Default on Inti : gfx90a;gfx942. The arch is appended to the build dir name"
+    echo "  -mpi=                 MPI support : on (default) or off. With off, no MPI coherence check with the Arcane install"
     echo "  -v                    Enable verbose mode"
     echo "  -h                    Show this help message"
     exit 1
@@ -106,6 +108,24 @@ do
       exit 1
     ;;
 
+    -mpi=*)
+      _mpi_opt=$(echo "${arg}" | cut -d= -f2)
+      if [[ "${_mpi_opt}" == "on" ]]; then
+        MPI_ENABLE=ON
+      elif [[ "${_mpi_opt}" == "off" ]]; then
+        MPI_ENABLE=OFF
+      else
+        echo "-mpi= : ${_mpi_opt} valeur inconnue. Valeurs autorisées : {on, off}"
+        exit 1
+      fi
+      shift 1
+    ;;
+
+    -mpi=)
+      echo "-mpi= : nécessite une valeur. Valeurs autorisées : {on, off}"
+      exit 1
+    ;;
+
     *)
       echo "${arg} : argument inconnu"
       usage
@@ -113,8 +133,34 @@ do
   esac
 done
 
+# Version MPI utilisee pour le build : d'apres le module charge
+# (LOADEDMODULES), sinon d'apres mpirun/mpiexec — affichee pour tracer le
+# build ; l'install Arcane utilisee doit avoir ete compilee avec la meme.
+# Avec -mpi=off : build sans MPI, pas de controle de coherence.
+if [ "${MPI_ENABLE}" == "OFF" ]; then
+  echo "MPI desactive (-mpi=off) : pas de controle de coherence MPI avec l'install Arcane"
+else
+  MPI_VERSION=$(echo "${LOADEDMODULES}" | tr ':' '\n' | grep -E '^mpi/' | sed -e 's|^.*/||')
+  if [ -z "${MPI_VERSION}" ]; then
+    MPI_VERSION=$(mpirun --version 2>/dev/null | grep -m1 -oE '[0-9]+(\.[0-9]+)+')
+  fi
+  if [ -z "${MPI_VERSION}" ]; then
+    MPI_VERSION=$(mpiexec --version 2>/dev/null | grep -m1 -oE '[0-9]+(\.[0-9]+)+')
+  fi
+  if [ -z "${MPI_VERSION}" ]; then
+    echo "ERREUR : version MPI non detectee (ni module mpi charge, ni mpirun/mpiexec dans le PATH)."
+    echo "         Chargez le module MPI (ex: module load mpi/openmpi/4.1.8.4) avant de lancer le build."
+    exit 1
+  fi
+  echo "MPI utilise : ${MPI_VERSION}"
+  _arc_mpi=$(echo "${ARCANE_INSTALL_PATH}" | grep -oE '_mpi[0-9]+' | sed 's/_mpi//' | tail -1)
+  if [ -n "${_arc_mpi}" ] && [ "${_arc_mpi}" != "${MPI_VERSION//./}" ]; then
+    echo "ATTENTION : MPI detecte ${MPI_VERSION}, mais l'install Arcane (${ARCANE_INSTALL_PATH}) semble construite avec mpi${_arc_mpi}."
+  fi
+fi
+
 #########################
-# Inti Cluster configuration 
+# Inti Cluster configuration
 #########################
 if [ "$host" == "c-inti.mg1.ccc.ocre.cea.fr" ]; then
   CCCARCH=`uname -m`
@@ -214,7 +260,12 @@ if [ "$host" == "c-inti.mg1.ccc.ocre.cea.fr" ]; then
     # Deja sur le noeud GPU (build lance via ccc_mprun) : lancement via
     # mpirun (le lancement direct echoue : MPI_Init singleton KO avec
     # OpenMPI 4.1.8.4 sur les noeuds CCC)
-    mpirun -np 1 ./Mahyco -A,AcceleratorRuntime=hip -A,MaxIteration=2 Donnees.arc
+    if [ "${MPI_ENABLE}" == "ON" ]; then
+      mpirun -np 1 ./Mahyco -A,AcceleratorRuntime=hip -A,MaxIteration=2 Donnees.arc
+    else
+      # Sans MPI, pas besoin de lanceur
+      ./Mahyco -A,AcceleratorRuntime=hip -A,MaxIteration=2 Donnees.arc
+    fi
   elif command -v ccc_mprun >/dev/null 2>&1; then
     ccc_mprun -n 1 -p gh200-bxi ./Mahyco Donnees.arc
   else
