@@ -128,8 +128,10 @@ else
 fi
 
 
-if [[ "${CUDA_MODE}" == "TRUE" && ! -f "${ARCANE_INSTALL_PATH}/${CCCOS}/${MHC_BUILD_TYPE}/lib/libarcane_accelerator_cuda_runtime.so" ]]; then
-  echo "Lib libarcane_accelerator_cuda_runtime.so couldn't be found in ${ARCANE_INSTALL_PATH}. You will not be able to launch Mahyco with support of Nvidia GPUs."
+if [[ "${CUDA_MODE}" == "TRUE" ]] && \
+   ! compgen -G "${ARCANE_INSTALL_PATH}/${CCCOS}/${MHC_BUILD_TYPE}/lib/lib*_accelerator_cuda_runtime.so" > /dev/null; then
+
+  echo "Lib lib*_accelerator_cuda_runtime.so couldn't be found in ${ARCANE_INSTALL_PATH}/${CCCOS}/${MHC_BUILD_TYPE}/lib. You will not be able to launch Mahyco with support of Nvidia GPUs."
   echo "Please recompile Arcane with support of Nvidia GPUs."
   exit 1
 fi
